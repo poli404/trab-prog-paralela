@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <string.h>
 #include "ler_dados_csv.h"
 
 void processar_sequencial(DadosAcao *acao, int tamPeriodoIndices) {
@@ -48,13 +49,19 @@ void processar_sequencial(DadosAcao *acao, int tamPeriodoIndices) {
 int main() {
 
     int tamPeriodoIndices;
-    char* arquivoAcao = (char*)malloc(100 * sizeof(char));
+    char caminho_pasta[50] = "dados_B3/";
+    char* arquivoAcao = (char*)malloc(100 * sizeof(char));  
+    char extensao_arq[5] = ".csv";  
 
     printf("=== APLICACAO SEQUENCIAL: PREVISOES FINANCEIRAS ===\n");
     printf("Qual ação deseja processar? ");
     scanf("%s", arquivoAcao);
     printf("\nQual a janela do período de dias considerados no cálculo dos índices? ");
     scanf("%d", &tamPeriodoIndices);
+
+    strcat(caminho_pasta, arquivoAcao);
+    strcat(caminho_pasta, extensao_arq);
+    arquivoAcao = caminho_pasta;
 
     // Contagem e carregamento utilizando o módulo separado
     int diasTotais = contar_dias_csv(arquivoAcao);
