@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include "ler_dados_csv.h"
 
 #define maxAcoes 7
@@ -11,6 +12,7 @@ typedef struct {
   const char *ticker, *arquivoCsv;
   DadosAcao *dados;
   int tid, periodo;
+  int sucesso;
 } tipoPack;
 
 // dados utilizados pelas threads
@@ -29,6 +31,7 @@ const char *arquivosCsv[maxAcoes] = {
 };
 
 pthread_mutex_t printMutex = PTHREAD_MUTEX_INITIALIZER;
+sem_t semAcessoArquivosCSV;
 
 // calcula os indicadores de todos os dias da acao atribuida a thread
 void *processaParalelo(void *acao)
@@ -36,11 +39,34 @@ void *processaParalelo(void *acao)
   tipoPack *pack;
   DadosAcao *dados;
   int periodo, dia, j, diaVariacao;
+  int carregou;
   double soma, ganhoAcumulado, perdaAcumulada, variacao, rs;
 
   pack = (tipoPack *)acao;
   dados = pack->dados;
   periodo = pack->periodo;
+
+  if (sem_wait(&semAcessoArquivosCSV) != 0)
+  {
+    perror("Erro ao aguardar semaforo de leitura dos CSVs");
+    pack->sucesso = 0;
+    return NULL;
+  }
+  carregou = leArquivoCSV(pack->arquivoCsv, dados);
+  if (sem_post(&semAcessoArquivosCSV) != 0)
+  {
+    perror("Erro ao liberar semaforo de leitura dos CSVs");
+    pack->sucesso = 0;
+    return NULL;
+  }
+  if (!carregou)
+  {
+    pthread_mutex_lock(&printMutex);
+    printf("[ERRO] Nao foi possivel carregar %s.\n", pack->arquivoCsv);
+    pthread_mutex_unlock(&printMutex);
+    pack->sucesso = 0;
+    return NULL;
+  }
 
   for (dia = 0; dia < dados->diasTotais; dia++)
   {
@@ -107,6 +133,7 @@ void *processaParalelo(void *acao)
   printf("[Thread %d] %s: %d dias calculados\n",
          pack->tid, pack->ticker, dados->diasTotais);
   pthread_mutex_unlock(&printMutex);
+  pack->sucesso = 1;
 
   return NULL;
 }
@@ -120,12 +147,36 @@ void liberaAcoes(tipoPack *acoes, int quantidade)
     liberaMemoriaAcao(acoes[i].dados);
 }
 
+// define a recomendacao da aplicacao para os indices calculados
+void mostraRecomendacao(DadosAcao *dados, int periodo)
+{
+  int diaAtual, diaComparacao;
+
+  diaAtual = dados->diasTotais - 1;
+  diaComparacao = diaAtual - periodo;
+  if (diaComparacao < 0)
+    diaComparacao = 0;
+
+  if (dados->rsi[diaAtual] > dados->rsi[diaComparacao] || dados->rsi[diaAtual] > 70)
+  {
+    printf("[RECOMENDACAO] Dados os indicadores tecnicos calculados para o periodo considerado, e recomendada a COMPRA\n");
+  }
+  else if (dados->rsi[diaAtual] < dados->rsi[diaComparacao] || dados->rsi[diaAtual] < 30)
+  {
+    printf("[RECOMENDACAO] Dados os indicadores tecnicos calculados para o periodo considerado, e recomendada a VENDA\n");
+  }
+  else
+  {
+    printf("[RECOMENDACAO] Sem recomendacoes especificas.\n");
+  }
+}
+
 int main()
 {
   tipoPack acoes[maxAcoes] = {0};
   pthread_t threads[maxThreads];
   int indicesSelecionados[maxAcoes];
-  int nAcoes, periodo, i, j, selecao, dias, erro, threadsCriadas, diaResultado, resultado;
+  int nAcoes, periodo, i, j, selecao, dias, erro, threadsCriadas, diaResultado;
 
   clock_t inicioClockParalelo, fimClockParalelo;
   double tempoParalelo;
@@ -185,14 +236,35 @@ int main()
   }
 
   // carrega os dados antes de iniciar o processamento paralelo
+  if (sem_init(&semAcessoArquivosCSV, 0, 1) != 0)
+  {
+    perror("Erro ao inicializar semaforo de leitura dos CSVs");
+    exit(1);
+  }
+
   for (i = 0; i < nAcoes; i++)
   {
+    if (sem_wait(&semAcessoArquivosCSV) != 0)
+    {
+      perror("Erro ao aguardar semaforo de leitura dos CSVs");
+      liberaAcoes(acoes, nAcoes);
+      sem_destroy(&semAcessoArquivosCSV);
+      exit(1);
+    }
     dias = contaDiasAcao(acoes[i].arquivoCsv);
+    if (sem_post(&semAcessoArquivosCSV) != 0)
+    {
+      perror("Erro ao liberar semaforo de leitura dos CSVs");
+      liberaAcoes(acoes, nAcoes);
+      sem_destroy(&semAcessoArquivosCSV);
+      exit(1);
+    }
     if (dias <= 0)
     {
       printf("[ERRO] Nao foi possivel ler os dias de %s.\n",
               acoes[i].arquivoCsv);
       liberaAcoes(acoes, nAcoes);
+      sem_destroy(&semAcessoArquivosCSV);
       exit(1);
     }
     if (periodo > dias)
@@ -200,16 +272,12 @@ int main()
       printf("[ERRO] O periodo (%d) excede os %d dias de %s.\n",
               periodo, dias, acoes[i].ticker);
       liberaAcoes(acoes, nAcoes);
+      sem_destroy(&semAcessoArquivosCSV);
       exit(1);
     }
 
     acoes[i].dados = alocaMemoriaAcao(acoes[i].ticker, dias);
-    if (!leArquivoCSV(acoes[i].arquivoCsv, acoes[i].dados))
-    {
-      printf("[ERRO] Nao foi possivel carregar %s.\n", acoes[i].arquivoCsv);
-      liberaAcoes(acoes, nAcoes);
-      exit(1);
-    }
+    acoes[i].sucesso = 0;
   }
 
   // cria exatamente uma thread para cada acao
@@ -231,6 +299,7 @@ int main()
       for (j = 0; j < threadsCriadas; j++)
         pthread_join(threads[j], NULL);
       liberaAcoes(acoes, nAcoes);
+      sem_destroy(&semAcessoArquivosCSV);
       exit(1);
     }
     threadsCriadas++;
@@ -241,6 +310,17 @@ int main()
     pthread_join(threads[i], NULL);
   }
   fimClockParalelo = clock();
+
+  for (i = 0; i < nAcoes; i++)
+  {
+    if (!acoes[i].sucesso)
+    {
+      liberaAcoes(acoes, nAcoes);
+      sem_destroy(&semAcessoArquivosCSV);
+      pthread_mutex_destroy(&printMutex);
+      exit(1);
+    }
+  }
 
   // mostra os resultados calculados
   for (i = 0; i < nAcoes; i++)
@@ -253,18 +333,13 @@ int main()
            dados->indiceMediaMovelSimples[diaResultado],
            dados->rsi[diaResultado]);
 
-    if (dados->rsi[diaResultado - acoes[i].periodo] < dados->rsi[diaResultado] || dados->rsi[diaResultado] > 70) {
-        printf("[RECOMEDAÇÃO] Dados os indicadores técnicos calculados para o período considerado, é recomendada a COMPRA\n");
-    } else if (dados->rsi[diaResultado - acoes[i].periodo] > dados->rsi[diaResultado] || dados->rsi[diaResultado] < 30) {
-        printf("[RECOMEDAÇÃO] Dados os indicadores técnicos calculados para o período considerado, é recomendada a VENDA\n");
-    } else {
-        printf("[RECOMEDAÇÃO] Sem recomendações específicas.\n");
-    }
+    mostraRecomendacao(dados, acoes[i].periodo);
   }
 
   tempoParalelo = (double)(fimClockParalelo - inicioClockParalelo) / CLOCKS_PER_SEC;
   printf("\nTempo total de execucao paralela: %.6f segundos\n", tempoParalelo);
   liberaAcoes(acoes, nAcoes);
+  sem_destroy(&semAcessoArquivosCSV);
   pthread_mutex_destroy(&printMutex);
 
   exit(0);
