@@ -1,7 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include <string.h>
 #include "ler_dados_csv.h"
 
 #define maxAcoes 7
@@ -106,121 +105,97 @@ void mostraRecomendacao(DadosAcao *acao, int periodo)
 
 int main()
 {
-    int tamPeriodoIndices;
-    int i, diasTotais;
+    int indicesSelecionados[maxAcoes];
+    int nAcoes, tamPeriodoIndices, i, j, selecao, diasTotais, diaResultado;
     clock_t inicioClock, fimClock;
     double tempo_gasto;
     DadosAcao *acao;
-    char caminhoPasta[50] = "dados_B3/";
-    char* arquivoAcao = (char*)malloc(100 * sizeof(char));  
-    char extensaoCSV[5] = ".csv";  
 
-    printf("=== APLICACAO SEQUENCIAL: PREVISOES FINANCEIRAS ===\nAções disponíveis:\n");
-    for (i = 0; i < maxAcoes; i++) {
-        printf(" - %s\n", tickers[i]);
-    }
-    printf("Qual ação deseja processar? (Se quiser processar todas, digite 'todas'):");
-    scanf("%s", arquivoAcao);
-
-    printf("\nQual a janela do período de dias considerados no cálculo dos índices? ");
-    if (scanf("%d", &tamPeriodoIndices) != 1 || tamPeriodoIndices < 1) {
-        printf("[ERRO] Periodo invalido.\n");
-        free(arquivoAcao);
+    printf("=== APLICACAO SEQUENCIAL: PREVISOES FINANCEIRAS ===\n");
+    printf("Quantas acoes deseja processar (1 a %d)? ", maxAcoes);
+    if (scanf("%d", &nAcoes) != 1 || nAcoes < 1 || nAcoes > maxAcoes)
+    {
+        printf("[ERRO] Quantidade de acoes invalida.\n");
         exit(1);
     }
 
-    if (arquivoAcao == NULL || strlen(arquivoAcao) == 0) {
-        printf("[ERRO] Nenhuma ação fornecida.\n");
-        free(arquivoAcao);
-        exit(1);
+    if (nAcoes == maxAcoes)
+    {
+        for (i = 0; i < maxAcoes; i++)
+            indicesSelecionados[i] = i;
     }
-    if (strcmp(arquivoAcao, "todas") == 0) {
-        // Processar todas as ações
-        inicioClock = clock();
-        for (i = 0; i < maxAcoes; i++) {
-            diasTotais = contaDiasAcao(arquivosCsv[i]);
-            if (diasTotais <= 0) {
-                printf("[ERRO] Arquivo vazio ou nao encontrado: %s\n", arquivosCsv[i]);
-                free(arquivoAcao);
-                exit(1);
-            }
-            if (tamPeriodoIndices > diasTotais) {
-                printf("[ERRO] O periodo (%d) excede os %d dias de %s.\n",
-                       tamPeriodoIndices, diasTotais, tickers[i]);
-                free(arquivoAcao);
+    else
+    {
+        printf("Selecione as acoes a serem processadas:\n");
+        for (i = 0; i < maxAcoes; i++)
+            printf("  %d - %s\n", i + 1, tickers[i]);
+
+        for (i = 0; i < nAcoes; i++)
+        {
+            printf("Selecione a acao %d (1 a %d): ", i + 1, maxAcoes);
+            if (scanf("%d", &selecao) != 1 || selecao < 1 || selecao > maxAcoes)
+            {
+                printf("[ERRO] Selecao de acao invalida.\n");
                 exit(1);
             }
 
-            acao = alocaMemoriaAcao(tickers[i], diasTotais);
-            if (!leArquivoCSV(arquivosCsv[i], acao)) {
-                printf("[ERRO] Nao foi possivel carregar %s.\n", arquivosCsv[i]);
-                liberaMemoriaAcao(acao);
-                free(arquivoAcao);
-                exit(1);
+            indicesSelecionados[i] = selecao - 1;
+            for (j = 0; j < i; j++)
+            {
+                if (indicesSelecionados[j] == indicesSelecionados[i])
+                {
+                    printf("[ERRO] A mesma acao nao pode ser selecionada mais de uma vez.\n");
+                    exit(1);
+                }
             }
-            processaSequencial(acao, tamPeriodoIndices);
-            printf("\nAção %s:\nResultados no ultimo dia: Variacao Diaria=%.4f, MMS=%.4f, RSI=%.4f\n", acao->ticker, acao->variacaoDiaria[diasTotais - 1], acao->indiceMediaMovelSimples[diasTotais - 1], acao->rsi[diasTotais - 1]);
-            mostraRecomendacao(acao, tamPeriodoIndices);
-            liberaMemoriaAcao(acao);
         }
-        fimClock = clock();
-        tempo_gasto = (double)(fimClock - inicioClock) / CLOCKS_PER_SEC;
-
-        printf("\nProcessamento dos arquivos concluído com sucesso!\n");
-        printf("Tempo de execucao sequencial total: %.6f segundos\n", tempo_gasto);
-
-
-        free(arquivoAcao);
-        exit(0);
-    } else {
-        strcat(caminhoPasta, arquivoAcao);
-        strcat(caminhoPasta, extensaoCSV);
-        arquivoAcao = caminhoPasta;
     }
 
-    // Contagem e carregamento utilizando o módulo separado
-    diasTotais = contaDiasAcao(arquivoAcao);
-    if (diasTotais <= 0) {
-        printf("[ERRO] Arquivo CSV vazio ou nao encontrado: %s\n", arquivoAcao);
-        exit(1);
-    }
-    if (tamPeriodoIndices > diasTotais) {
-        printf("[ERRO] O periodo (%d) excede os %d dias disponiveis.\n",
-               tamPeriodoIndices, diasTotais);
-        exit(1);
-    }
-
-    printf("Arquivo carregado: %s | Total de dias uteis: %d\n", arquivoAcao, diasTotais);
-
-    acao = alocaMemoriaAcao(arquivoAcao, diasTotais);
-    if (!leArquivoCSV(arquivoAcao, acao)) {
-        liberaMemoriaAcao(acao);
+    printf("Qual a janela do periodo de dias considerados nos calculos? ");
+    if (scanf("%d", &tamPeriodoIndices) != 1 || tamPeriodoIndices < 1)
+    {
+        printf("[ERRO] Periodo invalido.\n");
         exit(1);
     }
 
     inicioClock = clock();
-    processaSequencial(acao, tamPeriodoIndices);
-    fimClock = clock();
-    
-    tempo_gasto = (double)(fimClock - inicioClock) / CLOCKS_PER_SEC;
-
-    printf("\nProcessamento concluido com sucesso!\n");
-    printf("Tempo de execucao sequencial: %.6f segundos\n", tempo_gasto);
-    printf("\nAmostra dos ultimos 5 dias calculados:\n");
-    printf("Dia\tFechamento\tVariacao\tMMS(%d)\t\tRSI(%d)\n", tamPeriodoIndices, tamPeriodoIndices);
-    for (i = diasTotais - 5; i < diasTotais; i++) {
-        if (i >= 0) {
-            printf("%d\t%.2f\t\t%.4f%%\t\t%.2f\t\t%.2f\n", 
-                i, 
-                acao->precosFechamento[i],
-                acao->variacaoDiaria[i] * 100,
-                acao->indiceMediaMovelSimples[i],
-                acao->rsi[i]
-            );
+    for (i = 0; i < nAcoes; i++)
+    {
+        selecao = indicesSelecionados[i];
+        diasTotais = contaDiasAcao(arquivosCsv[selecao]);
+        if (diasTotais <= 0)
+        {
+            printf("[ERRO] Arquivo vazio ou nao encontrado: %s\n",
+                   arquivosCsv[selecao]);
+            exit(1);
         }
+        if (tamPeriodoIndices > diasTotais)
+        {
+            printf("[ERRO] O periodo (%d) excede os %d dias de %s.\n",
+                   tamPeriodoIndices, diasTotais, tickers[selecao]);
+            exit(1);
+        }
+
+        acao = alocaMemoriaAcao(tickers[selecao], diasTotais);
+        if (!leArquivoCSV(arquivosCsv[selecao], acao))
+        {
+            printf("[ERRO] Nao foi possivel carregar %s.\n", arquivosCsv[selecao]);
+            liberaMemoriaAcao(acao);
+            exit(1);
+        }
+
+        processaSequencial(acao, tamPeriodoIndices);
+        diaResultado = diasTotais - 1;
+        printf("\nAção %s:\nResultados no ultimo dia: Variacao Diaria=%.4f, MMS=%.4f, RSI=%.4f\n",
+               acao->ticker, acao->variacaoDiaria[diaResultado],
+               acao->indiceMediaMovelSimples[diaResultado], acao->rsi[diaResultado]);
+        mostraRecomendacao(acao, tamPeriodoIndices);
+        liberaMemoriaAcao(acao);
     }
 
-    mostraRecomendacao(acao, tamPeriodoIndices);
-    liberaMemoriaAcao(acao);
-    exit(0);
+    fimClock = clock();
+    tempo_gasto = (double)(fimClock - inicioClock) / CLOCKS_PER_SEC;
+    printf("\nProcessamento dos arquivos concluido com sucesso!\n");
+    printf("Tempo de execucao sequencial: %.6f segundos\n", tempo_gasto);
+    return 0;
 }
