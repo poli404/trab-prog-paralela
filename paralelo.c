@@ -125,7 +125,7 @@ int main()
   tipoPack acoes[maxAcoes] = {0};
   pthread_t threads[maxThreads];
   int indicesSelecionados[maxAcoes];
-  int nAcoes, periodo, i, j, selecao, dias, erro, threadsCriadas, diaResultado;
+  int nAcoes, periodo, i, j, selecao, dias, erro, threadsCriadas, diaResultado, resultado;
 
   clock_t inicioClockParalelo, fimClockParalelo;
   double tempoParalelo;
@@ -252,6 +252,14 @@ int main()
            diaResultado, dados->variacaoDiaria[diaResultado],
            dados->indiceMediaMovelSimples[diaResultado],
            dados->rsi[diaResultado]);
+
+    if (dados->rsi[diaResultado - acoes[i].periodo] < dados->rsi[diaResultado] || dados->rsi[diaResultado] > 70) {
+        printf("[RECOMEDAÇÃO] Dados os indicadores técnicos calculados para o período considerado, é recomendada a COMPRA\n");
+    } else if (dados->rsi[diaResultado - acoes[i].periodo] > dados->rsi[diaResultado] || dados->rsi[diaResultado] < 30) {
+        printf("[RECOMEDAÇÃO] Dados os indicadores técnicos calculados para o período considerado, é recomendada a VENDA\n");
+    } else {
+        printf("[RECOMEDAÇÃO] Sem recomendações específicas.\n");
+    }
   }
 
   tempoParalelo = (double)(fimClockParalelo - inicioClockParalelo) / CLOCKS_PER_SEC;
