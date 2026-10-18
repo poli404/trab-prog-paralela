@@ -1,14 +1,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include "ler_dados_csv.h"
 
-#define MAX_LINHA 1024
+#define maxLinhas 1024
 
-/**
- * Função para alocar dinamicamente a estrutura de dados de uma ação.
- */
-DadosAcao* alocar_dados_acao(const char *ticker, int diasTotais) {
+static int linhaDatada(const char *linha) {
+    return strlen(linha) >= 10 &&
+           isdigit((unsigned char)linha[0]) &&
+           isdigit((unsigned char)linha[1]) &&
+           isdigit((unsigned char)linha[2]) &&
+           isdigit((unsigned char)linha[3]) &&
+           linha[4] == '-' &&
+           isdigit((unsigned char)linha[5]) &&
+           isdigit((unsigned char)linha[6]) &&
+           linha[7] == '-' &&
+           isdigit((unsigned char)linha[8]) &&
+           isdigit((unsigned char)linha[9]);
+}
+
+DadosAcao* alocaMemoriaAcao(const char *ticker, int diasTotais) {
     DadosAcao *acao = (DadosAcao*) malloc(sizeof(DadosAcao));
     if (!acao) {
         printf("Erro de alocacao de memoria para a acao.\n");
@@ -21,8 +33,8 @@ DadosAcao* alocar_dados_acao(const char *ticker, int diasTotais) {
     
     acao->precosAbertura = (double*) malloc(diasTotais * sizeof(double));
     acao->precosFechamento = (double*) malloc(diasTotais * sizeof(double));
-    acao->precos_maximo = (double*) malloc(diasTotais * sizeof(double));
-    acao->precos_minimo = (double*) malloc(diasTotais * sizeof(double));
+    acao->precoMaximo = (double*) malloc(diasTotais * sizeof(double));
+    acao->precoMinimo = (double*) malloc(diasTotais * sizeof(double));
     acao->variacaoDiaria = (double*) malloc(diasTotais * sizeof(double));
     acao->indiceMediaMovelSimples = (double*) malloc(diasTotais * sizeof(double));
     acao->rsi = (double*) malloc(diasTotais * sizeof(double));
@@ -33,12 +45,12 @@ DadosAcao* alocar_dados_acao(const char *ticker, int diasTotais) {
 /**
  * Função para liberar a memória alocada da ação.
  */
-void liberar_dados_acao(DadosAcao *acao) {
+void liberaMemoriaAcao(DadosAcao *acao) {
     if (acao) {
         free(acao->precosAbertura);
         free(acao->precosFechamento);
-        free(acao->precos_maximo);
-        free(acao->precos_minimo);
+        free(acao->precoMaximo);
+        free(acao->precoMinimo);
         free(acao->variacaoDiaria);
         free(acao->indiceMediaMovelSimples);
         free(acao->rsi);
@@ -49,63 +61,80 @@ void liberar_dados_acao(DadosAcao *acao) {
 /**
  * Conta o número de linhas de dados válidas em um arquivo CSV do Yahoo Finance.
  */
-int contar_dias_csv(const char *nome_arquivo) {
-    FILE *arquivo = fopen(nome_arquivo, "r");
-    if (!arquivo) {
-        printf("Erro ao abrir o arquivo: %s\n", nome_arquivo);
+int contaDiasAcao(const char *arquivo) {
+    FILE *fp = fopen(arquivo, "r");
+    if (!fp) {
+        printf("Erro ao abrir o arquivo: %s\n", arquivo);
         return -1;
     }
 
-    char linha[MAX_LINHA];
+    char linha[maxLinhas];
     int contador = 0;
 
-    // Ignora o cabeçalho
-    if (fgets(linha, sizeof(linha), arquivo) == NULL) {
-        fclose(arquivo);
-        return 0;
-    }
-
-    while (fgets(linha, sizeof(linha), arquivo) != NULL) {
-        if (strlen(linha) > 5) {
+    while (fgets(linha, sizeof(linha), fp) != NULL) {
+        if (linhaDatada(linha)) {
             contador++;
         }
     }
 
-    fclose(arquivo);
+    fclose(fp);
     return contador;
 }
 
 
-int carregar_dados_csv(const char *nome_arquivo, DadosAcao *acao) {
-    FILE *arquivo = fopen(nome_arquivo, "r");
-    if (!arquivo) {
-        printf("Erro ao abrir o arquivo CSV: %s\n", nome_arquivo);
+int leArquivoCSV(const char *arquivo, DadosAcao *acao) {
+    FILE *fp = fopen(arquivo, "r");
+    if (!fp) {
+        printf("Erro ao abrir o arquivo CSV: %s\n", arquivo);
         return 0;
     }
 
-    char linha[MAX_LINHA];
-    fgets(linha, sizeof(linha), arquivo); // Ignora o cabeçalho
+    char linha[maxLinhas];
+    int indiceAbertura = 1;
+    int indiceMaximo = 2;
+    int indiceMinimo = 3;
+    int indiceFechamento = 4;
+
+    if (fgets(linha, sizeof(linha), fp) == NULL) {
+        fclose(fp);
+        return 0;
+    }
+
+    const char *cabecalhoMultiIndice = "Price,Close,High,Low,Open,Volume";
+    if (strncmp(linha, cabecalhoMultiIndice, strlen(cabecalhoMultiIndice)) == 0) {
+        indiceAbertura = 4;
+        indiceFechamento = 1;
+    }
 
     int i = 0;
-    while (fgets(linha, sizeof(linha), arquivo) != NULL && i < acao->diasTotais) {
-        char *token = strtok(linha, ","); // Date
-        if (!token) continue;
+    while (fgets(linha, sizeof(linha), fp) != NULL && i < acao->diasTotais) {
+        if (!linhaDatada(linha)) {
+            continue;
+        }
 
-        token = strtok(NULL, ","); // Open
-        if (token) acao->precosAbertura[i] = atof(token);
+        char *campos[8] = {0};
+        int quantidadeCampos = 0;
+        char *token = strtok(linha, ",");
+        while (token != NULL && quantidadeCampos < 8) {
+            campos[quantidadeCampos++] = token;
+            token = strtok(NULL, ",");
+        }
 
-        token = strtok(NULL, ","); // High
-        if (token) acao->precos_maximo[i] = atof(token);
+        int maiorIndice = indiceAbertura;
+        if (indiceMaximo > maiorIndice) maiorIndice = indiceMaximo;
+        if (indiceMinimo > maiorIndice) maiorIndice = indiceMinimo;
+        if (indiceFechamento > maiorIndice) maiorIndice = indiceFechamento;
+        if (quantidadeCampos <= maiorIndice) {
+            continue;
+        }
 
-        token = strtok(NULL, ","); // Low
-        if (token) acao->precos_minimo[i] = atof(token);
-
-        token = strtok(NULL, ","); // Close
-        if (token) acao->precosFechamento[i] = atof(token);
-
+        acao->precosAbertura[i] = atof(campos[indiceAbertura]);
+        acao->precoMaximo[i] = atof(campos[indiceMaximo]);
+        acao->precoMinimo[i] = atof(campos[indiceMinimo]);
+        acao->precosFechamento[i] = atof(campos[indiceFechamento]);
         i++;
     }
 
-    fclose(arquivo);
-    return 1;
+    fclose(fp);
+    return i == acao->diasTotais;
 }
