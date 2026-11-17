@@ -1,3 +1,7 @@
+/* 
+Compilar: mpicc ler_dados_csv.c paralelo.c -o paralelo
+Realizar o processamento paralelo: mpirun -np <numero de processos> paralelo
+*/
 #include <stdio.h>
 #include <stdlib.h>
 #include <mpi.h>
@@ -116,10 +120,13 @@ static void verificaCorretude(const tipoAcao *resultadoParalelo, const tipoAcao 
   printf("\n === TESTE DE CORRETUDE === \n");
   int i;
   for(i=0; i<nAcoes; i++){
-    if (resultadoParalelo[i].variacaoDiaria != resultadoSequencial[i].variacaoDiaria || resultadoParalelo[i].mediaMovel != resultadoSequencial[i].mediaMovel || resultadoParalelo[i].rsiAtual != resultadoSequencial[i].rsiAtual || resultadoParalelo[i].rsiComparacao  != resultadoSequencial[i].rsiComparacao) {
-      printf("[FALHOU] Acao: %d: ; resultados divergem\n", i+1);
+    if ((resultadoParalelo[i].variacaoDiaria != resultadoSequencial[i].variacaoDiaria) ||
+        (resultadoParalelo[i].mediaMovel != resultadoSequencial[i].mediaMovel) ||
+        (resultadoParalelo[i].rsiAtual != resultadoSequencial[i].rsiAtual) ||
+        (resultadoParalelo[i].rsiComparacao  != resultadoSequencial[i].rsiComparacao)) {
+      printf("[FALHOU] Acao: %d: ; resultados finais divergem\n", i+1);
     } else {
-      printf("[PASSOU] Acao: %d ; resultados conferem\n", i+1);
+      printf("[PASSOU] Acao: %d ; resultados finais conferem\n", i+1);
     }
   }
 }
