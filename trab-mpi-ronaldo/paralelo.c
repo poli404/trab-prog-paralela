@@ -111,12 +111,23 @@ static void mostraRecomendacao(const tipoAcao *resultado)
   }
 }
 
+static void verificaCorretude(const tipoAcao *resultadoParalelo, const tipoAcao *resultadoSequencial, int nAcoes) 
+{
+  printf("\n === TESTE DE CORRETUDE === \n");
+  int i;
+  for(i=0; i<nAcoes; i++){
+    if (resultadoParalelo[i].variacaoDiaria != resultadoSequencial[i].variacaoDiaria || resultadoParalelo[i].mediaMovel != resultadoSequencial[i].mediaMovel || resultadoParalelo[i].rsiAtual != resultadoSequencial[i].rsiAtual || resultadoParalelo[i].rsiComparacao  != resultadoSequencial[i].rsiComparacao) {
+      printf("[FALHOU] Acao: %d: ; resultados divergem\n", i+1);
+    } else {
+      printf("[PASSOU] Acao: %d ; resultados conferem\n", i+1);
+    }
+  }
+}
+
 int main(int argc, char **argv)
 {
-  int id, np, nAcoes, periodo, i, j, processo, indice, selecao, ret, indiceResultado;
-  int diasAcoes[maxAcoes], indicesSelecionados[maxAcoes];
-  int falhaProcessamento = 0;
-  int sucessos[maxAcoes] = {0};
+  int id, np, nAcoes, periodo, i, j, indice, selecao, ret, indiceResultado;
+  int indicesSelecionados[maxAcoes];
   double dadosResultado[4];
   tipoAcao resultados[maxAcoes], resultadosSequencial[maxAcoes];
   double inicioClockParalelo, tempoParalelo=0.0, inicioClockSeq, tempoSeq;
@@ -176,6 +187,7 @@ int main(int argc, char **argv)
       for (i = 0; i < nAcoes; i++)
       {
         printf("Selecione a acao %d (1 a %d): ", i + 1, maxAcoes);
+        fflush(stdout);
         if (scanf("%d", &selecao) != 1 || selecao < 1 || selecao > maxAcoes)
         {
           printf("[ERRO] Selecao de acao invalida.\n");
@@ -201,7 +213,6 @@ int main(int argc, char **argv)
         printf("[ERRO] Nao é possível executar a aplicação para o periodo selecionado em %s.\n", arquivosCsvB3[indicesSelecionados[i]]);
         return 0;
       }
-      diasAcoes[i] = dias;
     }
 
     if (np > 1) { // mais de um processo -> envio para processos operários (PARALELO)
@@ -224,7 +235,6 @@ int main(int argc, char **argv)
           resultados[indiceResultado].mediaMovel = dadosResultado[1];
           resultados[indiceResultado].rsiAtual = dadosResultado[2];
           resultados[indiceResultado].rsiComparacao = dadosResultado[3];
-          sucessos[indiceResultado] = ret;
 
           if (!ret) {
             printf("[ERRO] O processo %d nao conseguiu processar: %s.\n", i, arquivosCsvB3[indicesSelecionados[i]]);
@@ -235,6 +245,7 @@ int main(int argc, char **argv)
       }
       tempoParalelo = MPI_Wtime() - inicioClockParalelo; //fim do processamento paralelo
     }
+
     // np == 1 -> implica em apenas um processo -> processamento sequencial no gerente (SEQUENCIAL)
     inicioClockSeq = MPI_Wtime();
     for (i = 0; i < nAcoes; i++) {
@@ -247,7 +258,6 @@ int main(int argc, char **argv)
       printf("[PROCESSO SEQUENCIAL] Resultados no ultimo dia: Variacao Diaria=%.4f, MMS=%.4f, RSI=%.4f\n", resultadosSequencial[i].variacaoDiaria, resultadosSequencial[i].mediaMovel, resultadosSequencial[i].rsiAtual);
       printf("[Recomendação Sequencial] ");
       mostraRecomendacao(&resultadosSequencial[i]);
-      sucessos[i] = 1;
     }
     tempoSeq = MPI_Wtime() - inicioClockSeq;
 
@@ -255,6 +265,16 @@ int main(int argc, char **argv)
       printf("\nTempo total de execucao paralela: %.6f segundos", tempoParalelo);
     }
     printf("\nTempo total de execucao sequencial: %.6f segundos\n", tempoSeq);
+
+    if(np > 1){
+      printf("Deseja executar o teste de corretude? <1>Sim <2>Nao? => ");
+      fflush(stdout);
+      int testeCorr;
+      scanf("%d", &testeCorr);
+      if (testeCorr == 1){
+        verificaCorretude(resultados, resultadosSequencial, nAcoes);
+      }
+    }
 
     MPI_Finalize();
     return 0;
