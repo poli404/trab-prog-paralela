@@ -17,32 +17,71 @@ typedef struct {
   double rsiComparacao;
 } tipoAcao;
 
+typedef const char** tipoLista;
+
 const char *tickers[maxAcoes] = {
-  "ABEV3 (Ambev)", "CEAB3 (C&A)", "ITUB4 (Itaú)", "PETR4 (Petrobras)", "VALE3 (Vale)", "VIVA3 (Vivara)", "WEGE3 (WEG)"
+  "ABEV3 (Ambev)", "ITUB4 (Itaú)", "PETR4 (Petrobras)", "VALE3 (Vale)", "WEGE3 (WEG)", "VIVA3 (Vivara)", "CEAB3 (C&A)"
 };
 
 const char *arquivosCsvB3[maxAcoes] = {
   "dados_B3/ABEV3.csv",
-  "dados_B3/CEAB3.csv",
   "dados_B3/ITUB4.csv",
   "dados_B3/PETR4.csv",
   "dados_B3/VALE3.csv",
+  "dados_B3/WEGE3.csv",
   "dados_B3/VIVA3.csv",
-  "dados_B3/WEGE3.csv"
+  "dados_B3/CEAB3.csv",
 };
 
-static int processaAcao(int indiceAcao, int periodo, tipoAcao *resultado)
+const char *arquivosCsvTeste05[5] = {
+  "teste_2005/ABEV3.csv",
+  "teste_2005/ITUB4.csv",
+  "teste_2005/PETR4.csv",
+  "teste_2005/VALE3.csv",
+  "teste_2005/WEGE3.csv",
+};
+
+const char *arquivosCsvTeste10[5] = {
+  "teste_2010/ABEV3.csv",
+  "teste_2010/ITUB4.csv",
+  "teste_2010/PETR4.csv",
+  "teste_2010/VALE3.csv",
+  "teste_2010/WEGE3.csv",
+};
+
+const char *arquivosCsvTeste15[5] = {
+  "teste_2015/ABEV3.csv",
+  "teste_2015/ITUB4.csv",
+  "teste_2015/PETR4.csv",
+  "teste_2015/VALE3.csv",
+  "teste_2015/WEGE3.csv",
+};
+
+const char *arquivosCsvTeste20[maxAcoes] = {
+  "teste_2020/ABEV3.csv",
+  "teste_2020/ITUB4.csv",
+  "teste_2020/PETR4.csv",
+  "teste_2020/VALE3.csv",
+  "teste_2020/WEGE3.csv",
+  "teste_2020/VIVA3.csv",
+  "teste_2020/CEAB3.csv",
+};
+
+const tipoLista arquivos[5] = {arquivosCsvB3, arquivosCsvTeste05, arquivosCsvTeste10, arquivosCsvTeste15, arquivosCsvTeste20};
+const char **arquivo;
+
+static int processaAcao(int indiceAcao, int periodo, tipoAcao *resultado, const char **arquivo)
 {
   DadosAcao *dados;
   int dias, dia, j, diaVariacao, diaComparacao;
   double soma, ganhoAcumulado, perdaAcumulada, variacao, rs;
 
-  dias = contaDiasAcao(arquivosCsvB3[indiceAcao]);
+  dias = contaDiasAcao(arquivo[indiceAcao]);
   if (dias <= 0 || periodo > dias)
     return 0;
 
   dados = alocaMemoriaAcao(tickers[indiceAcao], dias);
-  if (!leArquivoCSV(arquivosCsvB3[indiceAcao], dados)) {
+  if (!leArquivoCSV(arquivo[indiceAcao], dados)) {
     liberaMemoriaAcao(dados);
     return 0;
   }
@@ -133,7 +172,7 @@ static void verificaCorretude(const tipoAcao *resultadoParalelo, const tipoAcao 
 
 int main(int argc, char **argv)
 {
-  int id, np, nAcoes, periodo, i, j, indice, selecao, ret, indiceResultado;
+  int id, np, nAcoes, periodo, i, j, indice, selecao, ret, indiceResultado, idArquivo, testes, teste;
   int indicesSelecionados[maxAcoes];
   double dadosResultado[4];
   tipoAcao resultados[maxAcoes], resultadosSequencial[maxAcoes];
@@ -153,12 +192,18 @@ int main(int argc, char **argv)
     }
 
     MPI_Recv(&periodo, 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
+    MPI_Recv(&idArquivo, 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
     MPI_Recv(indicesSelecionados, nAcoes, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
+    
+    if (idArquivo == 0)
+      arquivo = arquivosCsvB3;
+    else if (idArquivo >= 1 && idArquivo <= 4) // é um teste selecionado
+      arquivo = arquivos[idArquivo];
 
     for (i = id - 1; i < nAcoes; i += np - 1) {
       indice = indicesSelecionados[i];
       tipoAcao resultado;
-      ret = processaAcao(indice, periodo, &resultado);
+      ret = processaAcao(indice, periodo, &resultado, arquivo);
       dadosResultado[0] = resultado.variacaoDiaria;
       dadosResultado[1] = resultado.mediaMovel;
       dadosResultado[2] = resultado.rsiAtual;
@@ -177,56 +222,78 @@ int main(int argc, char **argv)
     return 0;
   } else { // id == 0 -> processo gerente
     printf("=== APLICACAO PARALELA: PREVISOES FINANCEIRAS (MPI) ===\nProcesso Gerente: Processo %d\n", id);
-    printf("Quantas acoes deseja processar (1 a %d)? ", maxAcoes);
+    printf("(1) Executar Aplicação\n(2) Executar Testes\nResposta: ");
     fflush(stdout);
-    if (scanf("%d", &nAcoes) != 1 || nAcoes < 1 || nAcoes > maxAcoes) {
-      printf("[ERRO] Quantidade de acoes invalida.\n");
-      return 0;
-    }
-    if (nAcoes == maxAcoes) {
-      for (i = 0; i < maxAcoes; i++)
+    scanf("%d", &testes);
+    if (testes == 2) { // executar testes
+      printf("\nEscolha o teste desejado:\n(1) 2005\n(2) 2010\n(3) 2015\n(4) 2020\n Teste escolhido: ");
+      fflush(stdout);
+      scanf("%d", &teste);
+
+      idArquivo = teste;
+      (teste == 4) ? (nAcoes = 7) : (nAcoes = 5);
+      periodo = 21;
+      arquivo = (arquivos[teste]); // pega a lista de arquivos de teste
+
+
+      for (i = 0; i < nAcoes; i++) {
         indicesSelecionados[i] = i;
-    } else {
-      printf("Selecione as acoes a serem processadas:\n");
-      for (i = 0; i < maxAcoes; i++)
-        printf("  %d - %s\n", i + 1, tickers[i]);
+      }
+      
+    } else { // executar aplicação para dados da B3
+      idArquivo = 0;
+      arquivo = arquivosCsvB3;
+      printf("Quantas acoes deseja processar (1 a %d)? ", maxAcoes);
+      fflush(stdout);
+      if (scanf("%d", &nAcoes) != 1 || nAcoes < 1 || nAcoes > maxAcoes) {
+        printf("[ERRO] Quantidade de acoes invalida.\n");
+        return 0;
+      }
+      if (nAcoes == maxAcoes) {
+        for (i = 0; i < maxAcoes; i++)
+          indicesSelecionados[i] = i;
+      } else {
+        printf("Selecione as acoes a serem processadas:\n");
+        for (i = 0; i < maxAcoes; i++)
+          printf("  %d - %s\n", i + 1, tickers[i]);
 
-      for (i = 0; i < nAcoes; i++)
-      {
-        printf("Selecione a acao %d (1 a %d): ", i + 1, maxAcoes);
-        fflush(stdout);
-        if (scanf("%d", &selecao) != 1 || selecao < 1 || selecao > maxAcoes)
+        for (i = 0; i < nAcoes; i++)
         {
-          printf("[ERRO] Selecao de acao invalida.\n");
-          return 0;
-        }
-
-        indicesSelecionados[i] = selecao - 1;
-        for (j = 0; j < i; j++) {
-          if (indicesSelecionados[j] == indicesSelecionados[i]) {
-            printf("[ERRO] A mesma acao nao pode ser selecionada mais de uma vez.\n");
+          printf("Selecione a acao %d (1 a %d): ", i + 1, maxAcoes);
+          fflush(stdout);
+          if (scanf("%d", &selecao) != 1 || selecao < 1 || selecao > maxAcoes)
+          {
+            printf("[ERRO] Selecao de acao invalida.\n");
             return 0;
+          }
+
+          indicesSelecionados[i] = selecao - 1;
+          for (j = 0; j < i; j++) {
+            if (indicesSelecionados[j] == indicesSelecionados[i]) {
+              printf("[ERRO] A mesma acao nao pode ser selecionada mais de uma vez.\n");
+              return 0;
+            }
           }
         }
       }
-    }
-    printf("Qual a janela do periodo de dias considerados nos calculos? ");
-    fflush(stdout);
-    scanf("%d", &periodo);
+      printf("Qual a janela do periodo de dias considerados nos calculos? ");
+      fflush(stdout);
+      scanf("%d", &periodo);
 
-    for (i = 0; i < nAcoes; i++) {
-      int dias = contaDiasAcao(arquivosCsvB3[indicesSelecionados[i]]);
-      if ((dias <= 0) || periodo > dias) {
-        printf("[ERRO] Nao é possível executar a aplicação para o periodo selecionado em %s.\n", arquivosCsvB3[indicesSelecionados[i]]);
-        return 0;
+      for (i = 0; i < nAcoes; i++) {
+        int dias = contaDiasAcao(arquivo[indicesSelecionados[i]]);
+        if ((dias <= 0) || periodo > dias) {
+          printf("[ERRO] Nao é possível executar a aplicação para o periodo selecionado em %s.\n", arquivo[indicesSelecionados[i]]);
+          return 0;
+        }
       }
     }
-
     if (np > 1) { // mais de um processo -> envio para processos operários (PARALELO)
       inicioClockParalelo = MPI_Wtime();
       for (i = 1; i < np; i++) {
         MPI_Send(&nAcoes, 1, MPI_INT, i, tag, MPI_COMM_WORLD);
         MPI_Send(&periodo, 1, MPI_INT, i, tag, MPI_COMM_WORLD);
+        MPI_Send(&idArquivo, 1, MPI_INT, i, tag, MPI_COMM_WORLD);
         MPI_Send(indicesSelecionados, nAcoes, MPI_INT, i, tag, MPI_COMM_WORLD);
       }
 
@@ -244,7 +311,7 @@ int main(int argc, char **argv)
           resultados[indiceResultado].rsiComparacao = dadosResultado[3];
 
           if (!ret) {
-            printf("[ERRO] O processo %d nao conseguiu processar: %s.\n", i, arquivosCsvB3[indicesSelecionados[i]]);
+            printf("[ERRO] O processo %d nao conseguiu processar: %s.\n", i, arquivo[indicesSelecionados[i]]);
             MPI_Finalize();
             return 1;
           }
@@ -256,8 +323,8 @@ int main(int argc, char **argv)
     // np == 1 -> implica em apenas um processo -> processamento sequencial no gerente (SEQUENCIAL)
     inicioClockSeq = MPI_Wtime();
     for (i = 0; i < nAcoes; i++) {
-      if (!processaAcao(indicesSelecionados[i], periodo, &resultadosSequencial[i])) {
-        printf("[ERRO] Nao foi possivel processar %s.\n", arquivosCsvB3[indicesSelecionados[i]]);
+      if (!processaAcao(indicesSelecionados[i], periodo, &resultadosSequencial[i], arquivo)) {
+        printf("[ERRO] Nao foi possivel processar %s.\n", arquivo[indicesSelecionados[i]]);
         MPI_Finalize();
         return 1;
       }
