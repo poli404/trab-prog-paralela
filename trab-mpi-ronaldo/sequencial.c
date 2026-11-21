@@ -2,24 +2,9 @@
 #include <stdlib.h>
 #include <time.h>
 #include "ler_dados_csv.h"
+#include "arquivos_csv.h"
 
 #define maxAcoes 7
-
-const char *tickers[maxAcoes] = {
-  "ABEV3 (Ambev)", "CEAB3 (C&A)", "ITUB4 (Itaú)", "PETR4 (Petrobras)", "VALE3 (Vale)", "VIVA3 (Vivara)", "WEGE3 (WEG)"
-};
-
-const char *nomeArquivosTeste[4] = {"teste_2005", "teste_2010", "teste_2015", "teste_2020"};
-
-const char *arquivosCsvB3[maxAcoes] = {
-  "dados_B3/ABEV3.csv",
-  "dados_B3/CEAB3.csv",
-  "dados_B3/ITUB4.csv",
-  "dados_B3/PETR4.csv",
-  "dados_B3/VALE3.csv",
-  "dados_B3/VIVA3.csv",
-  "dados_B3/WEGE3.csv"
-};
 
 void processaSequencial(DadosAcao *acao, int tamPeriodoIndices)
 {
