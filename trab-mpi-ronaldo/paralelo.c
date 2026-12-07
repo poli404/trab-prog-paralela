@@ -1,5 +1,5 @@
 /* 
-Compilar: mpicc ler_dados_csv.c paralelo.c -o paralelo
+Compilar: mpicc ler_dados_csv.c arquivos_csv.c paralelo.c -o paralelo
 Realizar o processamento paralelo: mpirun -np <numero de processos> paralelo
 */
 #include <stdio.h>
@@ -9,7 +9,6 @@ Realizar o processamento paralelo: mpirun -np <numero de processos> paralelo
 #include "arquivos_csv.h"
 
 #define maxAcoes 7
-#define tag 1
 
 typedef struct {
   double variacaoDiaria;
@@ -122,7 +121,9 @@ static void verificaCorretude(const tipoAcao *resultadoParalelo, const tipoAcao 
 
 int main(int argc, char **argv)
 {
-  int id, np, nAcoes, periodo, i, j, indice, selecao, ret, indiceResultado, idArquivo, testes, teste;
+  int id, np, tag=1;
+  int nAcoes, periodo, i, j, indice, selecao, ret, indiceNoProcesso, idArquivo, testes, teste;
+  int faixa, sobra, quant, ini;
   int indicesSelecionados[maxAcoes];
   double dadosResultado[4];
   tipoAcao resultados[maxAcoes], resultadosSequencial[maxAcoes];
@@ -134,23 +135,20 @@ int main(int argc, char **argv)
   MPI_Comm_size(MPI_COMM_WORLD, &np);
 
   if (id != 0) { // processos operários 
-    MPI_Recv(&nAcoes, 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
-
-    if (nAcoes == 0) // se o processo não recebeu ações (mais processos do que ações)
-    {
-      return 0; // ele não faz nada
-    }
+    MPI_Recv(&nAcoes, 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st); // quantas ações q ele vai processar
 
     MPI_Recv(&periodo, 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
     MPI_Recv(&idArquivo, 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
-    MPI_Recv(indicesSelecionados, nAcoes, MPI_INT, 0, tag, MPI_COMM_WORLD, &st);
+    for (j = 0; j<nAcoes; j++) {
+      MPI_Recv(&indicesSelecionados[j], 1, MPI_INT, 0, tag, MPI_COMM_WORLD, &st); // recebe os índices
+    }
     
     if (idArquivo == 0)
       arquivo = arquivosCsvB3;
     else if (idArquivo >= 1 && idArquivo <= 4) // é um teste selecionado
       arquivo = arquivos[idArquivo];
 
-    for (i = id - 1; i < nAcoes; i += np - 1) {
+    for (i = 0; i < nAcoes; i++) {
       indice = indicesSelecionados[i];
       tipoAcao resultado;
       ret = processaAcao(indice, periodo, &resultado, arquivo);
@@ -239,33 +237,57 @@ int main(int argc, char **argv)
       }
     }
     if (np > 1) { // mais de um processo -> envio para processos operários (PARALELO)
+      faixa = nAcoes / (np-1);
+      sobra = nAcoes % (np-1);
+      quant = faixa;
+      ini = 0;
+
       inicioClockParalelo = MPI_Wtime();
       for (i = 1; i < np; i++) {
-        MPI_Send(&nAcoes, 1, MPI_INT, i, tag, MPI_COMM_WORLD);
+        if (sobra > 0) {
+          quant++;
+          sobra--;
+        }
+        MPI_Send(&quant, 1, MPI_INT, i, tag, MPI_COMM_WORLD); // numero de ações do operário
         MPI_Send(&periodo, 1, MPI_INT, i, tag, MPI_COMM_WORLD);
         MPI_Send(&idArquivo, 1, MPI_INT, i, tag, MPI_COMM_WORLD);
-        MPI_Send(indicesSelecionados, nAcoes, MPI_INT, i, tag, MPI_COMM_WORLD);
+        for (j = ini; j<(ini+quant); j++) {
+          MPI_Send(&indicesSelecionados[j], 1, MPI_INT, i, tag, MPI_COMM_WORLD);
+        }
+
+        ini = ini+quant;
+        quant = faixa;
       }
 
-      for (i = 1; i < np; i++) { // recebimento dos processos operarios
-        for (indice = i - 1; indice < nAcoes; indice += np - 1) { // acoes de cada processo operario
+      // recebimento dos processos operarios
+      ini = 0;
+      sobra = nAcoes % (np-1);
+      quant = faixa;
+      for (i = 1; i < np; i++) {
+        if (sobra > 0) {
+          quant++;
+          sobra--;
+        }
+        for (j = ini; j < (ini+quant); j++) { // acoes de cada processo operario
 
-          MPI_Recv(&indiceResultado, 1, MPI_INT, i, tag, MPI_COMM_WORLD, &st);
+          MPI_Recv(&indiceNoProcesso, 1, MPI_INT, i, tag, MPI_COMM_WORLD, &st);
           MPI_Recv(&ret, 1, MPI_INT, i, tag, MPI_COMM_WORLD, &st);
           MPI_Recv(dadosResultado, 4, MPI_DOUBLE, i, tag, MPI_COMM_WORLD, &st);
 
           //armazena os resultados
-          resultados[indiceResultado].variacaoDiaria = dadosResultado[0];
-          resultados[indiceResultado].mediaMovel = dadosResultado[1];
-          resultados[indiceResultado].rsiAtual = dadosResultado[2];
-          resultados[indiceResultado].rsiComparacao = dadosResultado[3];
+          resultados[ini+indiceNoProcesso].variacaoDiaria = dadosResultado[0];
+          resultados[ini+indiceNoProcesso].mediaMovel = dadosResultado[1];
+          resultados[ini+indiceNoProcesso].rsiAtual = dadosResultado[2];
+          resultados[ini+indiceNoProcesso].rsiComparacao = dadosResultado[3];
 
           if (!ret) {
-            printf("[ERRO] O processo %d nao conseguiu processar: %s.\n", i, arquivo[indicesSelecionados[i]]);
+            printf("[ERRO] O processo %d nao conseguiu processar: %s.\n", i, arquivo[ini+indiceNoProcesso]);
             MPI_Finalize();
             return 1;
           }
         }
+        ini = ini+quant;
+        quant = faixa;
       }
       tempoParalelo = MPI_Wtime() - inicioClockParalelo; //fim do processamento paralelo
     }
